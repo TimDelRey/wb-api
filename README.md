@@ -90,3 +90,4 @@ internal/envfile/      чтение .env
 internal/webui/        страница статуса и логов
 ```
 # wb-api
+# wb-api
