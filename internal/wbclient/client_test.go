@@ -288,3 +288,77 @@ func TestPutStock_BusinessError_IsAttention(t *testing.T) {
 		t.Fatal("expected a human-readable message to surface on the status page")
 	}
 }
+
+func TestGetNewOrders_ParsesAllOrders(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v3/orders/new", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method %s", r.Method)
+		}
+		w.Write([]byte(`{"orders":[{"id":11,"warehouseId":1,"chrtId":100,"skus":["a"]},{"id":12,"warehouseId":2,"chrtId":200}]}`))
+	})
+	c, _, _ := newTestClient(t, mux)
+	orders, res, err := c.GetNewOrders(context.Background())
+	if err != nil || res.Class != ClassSuccess || len(orders) != 2 {
+		t.Fatalf("orders=%v res=%+v err=%v", orders, res, err)
+	}
+	if orders[0] != (Order{ID: 11, WarehouseID: 1, ChrtID: 100}) || orders[1].WarehouseID != 2 {
+		t.Fatalf("orders=%v", orders)
+	}
+}
+
+func TestGetOrders_QueryAndCursor(t *testing.T) {
+	var gotQuery string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v3/orders", func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		w.Write([]byte(`{"next":99,"orders":[{"id":5,"warehouseId":1,"chrtId":100}]}`))
+	})
+	c, _, _ := newTestClient(t, mux)
+	from := time.Unix(1700000000, 0)
+	to := time.Unix(1700086400, 0)
+	page, res, err := c.GetOrders(context.Background(), 0, from, to, 1000)
+	if err != nil || res.Class != ClassSuccess {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	for _, want := range []string{"limit=1000", "next=0", "dateFrom=1700000000", "dateTo=1700086400"} {
+		if !strings.Contains(gotQuery, want) {
+			t.Errorf("query %q lacks %q", gotQuery, want)
+		}
+	}
+	if page.Next != 99 || len(page.Orders) != 1 || page.Orders[0].ID != 5 {
+		t.Fatalf("page=%+v", page)
+	}
+}
+
+func TestGetOrderStatuses_BatchBodyAndResponse(t *testing.T) {
+	var body map[string][]int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v3/orders/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method %s", r.Method)
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		w.Write([]byte(`{"orders":[{"id":1,"supplierStatus":"confirm","wbStatus":"waiting"},{"id":2,"supplierStatus":"cancel","wbStatus":"canceled"}]}`))
+	})
+	c, _, _ := newTestClient(t, mux)
+	sts, res, err := c.GetOrderStatuses(context.Background(), []int64{1, 2})
+	if err != nil || res.Class != ClassSuccess || len(body["orders"]) != 2 {
+		t.Fatalf("res=%+v err=%v body=%v", res, err, body)
+	}
+	if sts[0] != (OrderStatus{ID: 1, SupplierStatus: "confirm", WBStatus: "waiting"}) || sts[1].SupplierStatus != "cancel" {
+		t.Fatalf("sts=%v", sts)
+	}
+}
+
+func TestGetCardsPage_ParsesVendorCode(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/content/v2/get/cards/list", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"cards":[{"nmID":1,"vendorCode":"TS-0320","sizes":[{"chrtID":9,"skus":["x"]}]}],"cursor":{"total":1}}`))
+	})
+	c, _, _ := newTestClient(t, mux)
+	page, _, err := c.GetCardsPage(context.Background(), Cursor{Limit: 100}, -1)
+	if err != nil || len(page.Cards) != 1 || page.Cards[0].VendorCode != "TS-0320" {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+}

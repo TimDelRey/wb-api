@@ -2,7 +2,7 @@
 // groups used by this service: content (product catalog), marketplace
 // (warehouse stocks), and common (health/ping). Every request and response
 // is handed to a Logger in full, with the token masked, per the assignment's
-// "подробный лог: каждый запрос и ответ целиком" requirement.
+// requirement for a detailed log of every full request and response.
 package wbclient
 
 import (
@@ -215,7 +215,7 @@ func extractMessage(body []byte) string {
 // --- common API ---
 
 // PingCommon, PingContent and PingMarketplace hit each API group's health
-// endpoint. Used by the self-check ("Проверка") the assignment requires
+// endpoint. Used by the self-check the assignment requires
 // before accepting a submission.
 func (c *Client) PingCommon(ctx context.Context) Response {
 	res, _, _ := c.do(ctx, http.MethodGet, c.commonAPIBase+"/ping", nil)
@@ -336,8 +336,9 @@ type CardSize struct {
 
 // Card is one product card.
 type Card struct {
-	NmID  int64
-	Sizes []CardSize
+	NmID       int64
+	VendorCode string // seller article, e.g. "TS-0320"
+	Sizes      []CardSize
 }
 
 // CardsPage is one page of GetCardsPage, with the cursor to request the
@@ -378,8 +379,9 @@ func (c *Client) GetCardsPage(ctx context.Context, cursor Cursor, withPhoto int)
 
 	var parsed struct {
 		Cards []struct {
-			NmID  int64 `json:"nmID"`
-			Sizes []struct {
+			NmID       int64  `json:"nmID"`
+			VendorCode string `json:"vendorCode"`
+			Sizes      []struct {
 				ChrtID int64    `json:"chrtID"`
 				Skus   []string `json:"skus"`
 			} `json:"sizes"`
@@ -396,7 +398,7 @@ func (c *Client) GetCardsPage(ctx context.Context, cursor Cursor, withPhoto int)
 
 	page := CardsPage{}
 	for _, pc := range parsed.Cards {
-		card := Card{NmID: pc.NmID}
+		card := Card{NmID: pc.NmID, VendorCode: pc.VendorCode}
 		for _, ps := range pc.Sizes {
 			card.Sizes = append(card.Sizes, CardSize{ChrtID: ps.ChrtID, Skus: ps.Skus})
 		}
@@ -406,4 +408,97 @@ func (c *Client) GetCardsPage(ctx context.Context, cursor Cursor, withPhoto int)
 	page.Cursor.UpdatedAt = parsed.Cursor.UpdatedAt
 	page.Cursor.NmID = parsed.Cursor.NmID
 	return page, res, nil
+}
+
+// --- marketplace API: FBS orders (assignments) ---
+
+// Order is the part of an FBS assignment the stock calculation needs.
+type Order struct {
+	ID          int64
+	WarehouseID int64
+	ChrtID      int64
+}
+
+// OrdersPage is one page of GetOrders; Next is the cursor for the following page.
+type OrdersPage struct {
+	Orders []Order
+	Next   int64
+}
+
+// OrderStatus is the seller-side and WB-side status of one order.
+type OrderStatus struct {
+	ID             int64
+	SupplierStatus string // new, confirm, complete, cancel, ...
+	WBStatus       string
+}
+
+type rawOrder struct {
+	ID          int64 `json:"id"`
+	WarehouseID int64 `json:"warehouseId"`
+	ChrtID      int64 `json:"chrtId"`
+}
+
+func toOrders(raw []rawOrder) []Order {
+	out := make([]Order, 0, len(raw))
+	for _, o := range raw {
+		out = append(out, Order{ID: o.ID, WarehouseID: o.WarehouseID, ChrtID: o.ChrtID})
+	}
+	return out
+}
+
+// GetNewOrders returns every new (not yet confirmed) assignment in one request.
+func (c *Client) GetNewOrders(ctx context.Context) ([]Order, Response, error) {
+	res, body, err := c.do(ctx, http.MethodGet, c.marketplaceAPIBase+"/api/v3/orders/new", nil)
+	if err != nil || res.Class != ClassSuccess {
+		return nil, res, err
+	}
+	var parsed struct {
+		Orders []rawOrder `json:"orders"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, res, fmt.Errorf("wbclient: decode new orders: %w", err)
+	}
+	return toOrders(parsed.Orders), res, nil
+}
+
+// GetOrders lists assignments created in [from, to] (WB allows at most 30
+// days), up to limit (max 1000) per page, paginated by next (start with 0).
+func (c *Client) GetOrders(ctx context.Context, next int64, from, to time.Time, limit int) (OrdersPage, Response, error) {
+	url := fmt.Sprintf("%s/api/v3/orders?limit=%d&next=%d&dateFrom=%d&dateTo=%d",
+		c.marketplaceAPIBase, limit, next, from.Unix(), to.Unix())
+	res, body, err := c.do(ctx, http.MethodGet, url, nil)
+	if err != nil || res.Class != ClassSuccess {
+		return OrdersPage{}, res, err
+	}
+	var parsed struct {
+		Next   int64      `json:"next"`
+		Orders []rawOrder `json:"orders"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return OrdersPage{}, res, fmt.Errorf("wbclient: decode orders: %w", err)
+	}
+	return OrdersPage{Orders: toOrders(parsed.Orders), Next: parsed.Next}, res, nil
+}
+
+// GetOrderStatuses returns the statuses of up to 1000 orders in one request.
+func (c *Client) GetOrderStatuses(ctx context.Context, ids []int64) ([]OrderStatus, Response, error) {
+	res, body, err := c.do(ctx, http.MethodPost, c.marketplaceAPIBase+"/api/v3/orders/status", map[string]any{"orders": ids})
+	if err != nil || res.Class != ClassSuccess {
+		return nil, res, err
+	}
+	var parsed struct {
+		Orders []struct {
+			ID             int64  `json:"id"`
+			SupplierStatus string `json:"supplierStatus"`
+			WBStatus       string `json:"wbStatus"`
+		} `json:"orders"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, res, fmt.Errorf("wbclient: decode order statuses: %w", err)
+	}
+	out := make([]OrderStatus, 0, len(parsed.Orders))
+	for _, o := range parsed.Orders {
+		out = append(out, OrderStatus{ID: o.ID, SupplierStatus: o.SupplierStatus, WBStatus: o.WBStatus})
+	}
+	return out, res, nil
 }

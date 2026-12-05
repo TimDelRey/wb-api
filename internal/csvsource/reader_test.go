@@ -122,3 +122,47 @@ func TestRead_TrimsWhitespaceAroundFields(t *testing.T) {
 		t.Fatalf("unexpected items: %+v", res.Items)
 	}
 }
+
+func writeTmp(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "s.csv")
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestRead_ThreeColumns_WarehouseAndHeader(t *testing.T) {
+	res, err := Read(writeTmp(t, "баркод;склад;остаток\n111;Химки;5\n222;Основной;7\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 || len(res.Skipped) != 0 {
+		t.Fatalf("items=%v skipped=%v", res.Items, res.Skipped)
+	}
+	a, b := res.Items[0], res.Items[1]
+	if a.Barcode != "111" || a.Warehouse != "Химки" || a.Qty != 5 || a.Line != 2 || b.Barcode != "222" || b.Warehouse != "Основной" || b.Qty != 7 || b.Line != 3 {
+		t.Fatalf("items=%v", res.Items)
+	}
+}
+
+func TestRead_ThreeColumns_DuplicateKeepsSmallerPerWarehouse(t *testing.T) {
+	res, err := Read(writeTmp(t, "баркод;склад;остаток\n111;Химки;5\n111;Химки;2\n111;Основной;9\n111;Основной;11\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, it := range res.Items {
+		got[it.Warehouse] = it.Qty
+	}
+	if len(res.Items) != 2 || got["Химки"] != 2 || got["Основной"] != 9 {
+		t.Fatalf("items=%v", res.Items)
+	}
+}
+
+func TestRead_ThreeColumns_BadQuantitySkipped(t *testing.T) {
+	res, err := Read(writeTmp(t, "баркод;склад;остаток\n111;Химки;abc\n222;Химки;3\n"))
+	if err != nil || len(res.Items) != 1 || len(res.Skipped) != 1 {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}

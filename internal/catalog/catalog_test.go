@@ -174,3 +174,18 @@ func barcodeFor(i int) string {
 	}
 	return "bc-" + s
 }
+
+func TestRefresh_StoresVendorCodePerBarcode(t *testing.T) {
+	f := &fakeFetcher{pages: []fakePage{{
+		cards: []wbclient.Card{{NmID: 1, VendorCode: "TS-0320", Sizes: []wbclient.CardSize{{ChrtID: 100, Skus: []string{"aaa", "bbb"}}}}},
+		class: wbclient.ClassSuccess,
+	}}}
+	c := New()
+	if _, err := c.Refresh(context.Background(), f, 100); err != nil {
+		t.Fatal(err)
+	}
+	vc := c.VendorCodes()
+	if vc["aaa"] != "TS-0320" || vc["bbb"] != "TS-0320" || len(vc) != 2 {
+		t.Fatalf("vendor codes = %v", vc)
+	}
+}

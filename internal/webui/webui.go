@@ -1,7 +1,7 @@
 // Package webui is the minimal HTML status/log viewer the assignment asks
-// for: "страница, где видно, когда был последний проход, сколько товаров
-// обновлено и что не прошло", with two tabs (Остатки и статус / Логи),
-// search, a sync-mode toggle, and the "Проверка" self-check button.
+// for: a page showing when the last pass ran, how many items were
+// updated and what failed, with two tabs (status / logs), search, a
+// sync-mode toggle, and the self-check button.
 package webui
 
 import (
@@ -97,9 +97,17 @@ func (h *Handler) renderStatus(w http.ResponseWriter, query string, selfCheck []
 		if visible[i].Priority != visible[j].Priority {
 			return visible[i].Priority < visible[j].Priority
 		}
-		return visible[i].Barcode < visible[j].Barcode
+		if visible[i].Barcode != visible[j].Barcode {
+			return visible[i].Barcode < visible[j].Barcode
+		}
+		return visible[i].Warehouse < visible[j].Warehouse
 	})
-	sort.Slice(attention, func(i, j int) bool { return attention[i].Barcode < attention[j].Barcode })
+	sort.Slice(attention, func(i, j int) bool {
+		if attention[i].Barcode != attention[j].Barcode {
+			return attention[i].Barcode < attention[j].Barcode
+		}
+		return attention[i].Warehouse < attention[j].Warehouse
+	})
 
 	data := statusPageData{
 		Status:         st,
@@ -393,7 +401,8 @@ var statusTmpl = template.Must(template.New("status").Funcs(funcMap).Parse(`<!DO
   <div>Последний проход<br><b>{{formatTime .Status.LastTickAt}}</b><span class="lg">длился {{formatDuration .Status.LastTickDuration}}</span></div>
   <div>Всего товаров<br><b>{{.Status.Counts.Total}}</b></div>
   <div>Требует внимания<br><b>{{.Status.Counts.Attention}}</b></div>
-  <div>Склад<br><b>{{.Status.WarehouseID}}</b></div>
+  {{range .Status.Warehouses}}<div>Склад «{{.Name}}»<br>{{if .Disabled}}<b class="fail">не найден</b>{{else}}<b>{{.ID}}</b><span class="lg">товаров {{.Counts.Total}}, приоритет 1: {{.Counts.Priority1}}</span>{{end}}</div>
+  {{else}}<div>Склад<br><b>{{.Status.WarehouseID}}</b></div>{{end}}
   <div>CSV<br><b>{{.Status.CSVStatus}}</b></div>
   <div>Каталог обновлён<br><b>{{formatTime .Status.CatalogLastRefresh}}</b></div>
 </div>
@@ -433,9 +442,9 @@ var statusTmpl = template.Must(template.New("status").Funcs(funcMap).Parse(`<!DO
 {{if .AttentionItems}}
 <h3>Требует внимания</h3>
 <table>
-  <tr><th>Баркод</th><th>Требуется</th><th>Причина</th><th>Обновлено</th></tr>
+  <tr><th>Склад</th><th>Баркод</th><th>Требуется</th><th>Причина</th><th>Обновлено</th></tr>
   {{range .AttentionItems}}
-  <tr><td>{{.Barcode}}</td><td>{{.Desired}}</td><td>{{.AttentionReason}}</td><td>{{formatTime .UpdatedAt}}</td></tr>
+  <tr><td>{{.Warehouse}}</td><td>{{.Barcode}}</td><td>{{.Desired}}</td><td>{{.AttentionReason}}</td><td>{{formatTime .UpdatedAt}}</td></tr>
   {{end}}
 </table>
 {{end}}
@@ -446,9 +455,10 @@ var statusTmpl = template.Must(template.New("status").Funcs(funcMap).Parse(`<!DO
   <button type="submit">Найти</button>
 </form>
 <table>
-  <tr><th>Баркод</th><th>chrtId</th><th>Требуется</th><th>Факт у WB</th><th>Статус</th><th>Обновлено</th></tr>
+  <tr><th>Склад</th><th>Баркод</th><th>chrtId</th><th>Требуется</th><th>Факт у WB</th><th>Статус</th><th>Обновлено</th></tr>
   {{range .Items}}
   <tr>
+    <td>{{.Warehouse}}</td>
     <td>{{.Barcode}}</td>
     <td>{{.ChrtID}}</td>
     <td>{{.Desired}}</td>

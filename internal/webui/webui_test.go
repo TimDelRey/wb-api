@@ -233,3 +233,31 @@ func TestStatusPage_HasLiveClockAndPriorityChart(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusPage_ShowsWarehouseColumnAndPerWarehouseSummary(t *testing.T) {
+	p := &fakeProvider{
+		status: syncengine.Status{
+			SyncMode: config.SyncModeSingle,
+			Warehouses: []syncengine.WarehouseStatus{
+				{Name: "Основной", ID: 555, Counts: queue.Counts{Total: 2, Priority2: 2}},
+				{Name: "Химки", ID: 666, Counts: queue.Counts{Total: 1, Priority1: 1}},
+				{Name: "Дальний", Disabled: true},
+			},
+		},
+		items: []queue.Item{
+			{Warehouse: "Основной", Barcode: "111", Desired: 5, Priority: 2},
+			{Warehouse: "Химки", Barcode: "111", Desired: 2, Priority: 1},
+			{Warehouse: "Химки", Barcode: "999", Attention: true, AttentionReason: "bad"},
+		},
+	}
+	h := New(p, filepath.Join(t.TempDir(), "wb.log"))
+	body := get(t, h, "/status").Body.String()
+	for _, want := range []string{"<th>Склад</th>", "<td>Химки</td>", "<td>Основной</td>", "666", "не найден"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q", want)
+		}
+	}
+	if strings.Count(body, "<td>111</td>") != 2 {
+		t.Errorf("same barcode on two warehouses must appear twice")
+	}
+}

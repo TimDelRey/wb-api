@@ -30,6 +30,7 @@ type Fetcher interface {
 type Catalog struct {
 	mu          sync.RWMutex
 	byBarcode   map[string]int64
+	vendorCodes map[string]string // barcode -> seller article
 	lastRefresh time.Time
 	lastErr     error
 }
@@ -37,7 +38,7 @@ type Catalog struct {
 // New returns an empty Catalog. Call Refresh at least once before relying
 // on Resolve to return anything.
 func New() *Catalog {
-	return &Catalog{byBarcode: make(map[string]int64)}
+	return &Catalog{byBarcode: make(map[string]int64), vendorCodes: make(map[string]string)}
 }
 
 // Refresh walks every page of the seller's product cards and replaces the
@@ -46,6 +47,7 @@ func New() *Catalog {
 // not make every barcode look "unresolved" and stop the whole sync.
 func (c *Catalog) Refresh(ctx context.Context, fetcher Fetcher, pageSize int) (wbclient.Response, error) {
 	next := make(map[string]int64)
+	nextVendor := make(map[string]string)
 	cursor := wbclient.Cursor{Limit: pageSize}
 
 	const maxPages = 1000 // safety valve against a pagination bug looping forever
@@ -65,6 +67,7 @@ func (c *Catalog) Refresh(ctx context.Context, fetcher Fetcher, pageSize int) (w
 			for _, size := range card.Sizes {
 				for _, sku := range size.Skus {
 					next[sku] = size.ChrtID
+					nextVendor[sku] = card.VendorCode
 				}
 			}
 		}
@@ -81,6 +84,7 @@ func (c *Catalog) Refresh(ctx context.Context, fetcher Fetcher, pageSize int) (w
 
 	c.mu.Lock()
 	c.byBarcode = next
+	c.vendorCodes = nextVendor
 	c.lastRefresh = time.Now()
 	c.lastErr = nil
 	c.mu.Unlock()
@@ -129,4 +133,15 @@ func (c *Catalog) LastError() error {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.lastErr
+}
+
+// VendorCodes returns a copy of the barcode -> seller article (vendorCode) map.
+func (c *Catalog) VendorCodes() map[string]string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make(map[string]string, len(c.vendorCodes))
+	for k, v := range c.vendorCodes {
+		out[k] = v
+	}
+	return out
 }

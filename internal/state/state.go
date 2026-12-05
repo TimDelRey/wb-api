@@ -1,6 +1,6 @@
 // Package state persists a snapshot of the sync engine's status to a local
-// JSON file, so the status page ("когда был последний проход, сколько
-// товаров обновлено и что не прошло") survives a service restart. No
+// JSON file, so the status page (last pass time, how many items were
+// updated, what failed) survives a service restart. No
 // database is used, per the project's own constraint — just one file,
 // written atomically.
 package state

@@ -1,5 +1,5 @@
-// Package applog is the detailed request/response log the assignment asks
-// for ("подробный лог: каждый запрос и ответ целиком"), plus a couple of
+// Package applog is the detailed log of every full request and response the
+// assignment asks for, plus a couple of
 // plain operational lines (tick start/stop, halts). It masks the seller
 // token defensively — even though wbclient already masks it before handing
 // an Exchange over — and rotates by size so 3000 products a minute doesn't

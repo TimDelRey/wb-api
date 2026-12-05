@@ -31,3 +31,19 @@ not need a diagram.
 - Don't add git plumbing (`git init`, commits, hooks) unless the user
   explicitly asks — this repo is intentionally left as an uncommitted
   working tree.
+
+## Product context document
+
+- `PCD.md` is the single source of truth for what the service does and why
+  (requirements, architecture, flows, limits, open points). Consult it
+  before changing behaviour, and update it in the same change whenever
+  behaviour, configuration, flows or decisions change. Keep it in English.
+
+## Language and comments
+
+- Write everything for agents in English: code comments, identifiers, test
+  names, commit messages and docs for agents. User-facing UI texts and the
+  assignment/README may stay Russian.
+- Comments are for other agents working on the code: state only the
+  non-obvious *why* (constraints, invariants, API quirks), not what the code
+  plainly says. No narration, no history, no quoting the assignment.

@@ -13,8 +13,10 @@ import (
 // Item is one parsed, valid row: a barcode and the quantity the warehouse
 // says is on hand for it.
 type Item struct {
-	Barcode string
-	Qty     int64
+	Barcode   string
+	Warehouse string // raw warehouse name from the file; "" for the legacy two-column format
+	Qty       int64
+	Line      int // 1-based line of the first occurrence, for diagnostics
 }
 
 // SkippedRow records a line that could not be parsed, so it can be surfaced
@@ -38,9 +40,10 @@ type ReadResult struct {
 // holds the last known-good snapshot; this package only reports the fact.
 var ErrEmptyOrMissing = errors.New("csvsource: stocks file is missing or has no data rows")
 
-// Read loads and parses the stocks CSV at path.
+// Read loads and parses the stocks CSV at path. Two layouts are accepted:
+// "barcode;warehouse;quantity" and the legacy "barcode;quantity".
 //
-// Duplicate barcodes are resolved by keeping the smaller quantity (the
+// Duplicates of one (warehouse, barcode) are resolved by keeping the smaller quantity (the
 // conservative choice: better to under-report stock than oversell).
 // Malformed individual rows are skipped and reported rather than failing
 // the whole read, since the file is machine-generated and one bad line
@@ -59,8 +62,10 @@ func Read(path string) (ReadResult, error) {
 
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 
-	byBarcode := make(map[string]int64)
-	order := make([]string, 0, len(lines))
+	type key struct{ wh, barcode string }
+	byKey := make(map[key]int64)
+	lineOf := make(map[key]int)
+	order := make([]key, 0, len(lines))
 	var skipped []SkippedRow
 
 	for i, line := range lines {
@@ -81,13 +86,18 @@ func Read(path string) (ReadResult, error) {
 		}
 
 		barcode := strings.TrimSpace(fields[0])
+		warehouse := ""
 		qtyRaw := strings.TrimSpace(fields[1])
+		if len(fields) >= 3 {
+			warehouse = strings.TrimSpace(fields[1])
+			qtyRaw = strings.TrimSpace(fields[2])
+		}
 
 		qty, err := strconv.ParseInt(qtyRaw, 10, 64)
 		if err != nil {
 			if i == 0 {
 				// First line, second column isn't numeric: it's the header
-				// ("баркод;остаток"), not a data row.
+				// ("barcode;quantity"), not a data row.
 				continue
 			}
 			skipped = append(skipped, SkippedRow{Line: lineNo, Raw: trimmed, Reason: "quantity is not an integer"})
@@ -102,21 +112,23 @@ func Read(path string) (ReadResult, error) {
 			continue
 		}
 
-		if prev, ok := byBarcode[barcode]; !ok {
-			byBarcode[barcode] = qty
-			order = append(order, barcode)
+		k := key{warehouse, barcode}
+		if prev, ok := byKey[k]; !ok {
+			byKey[k] = qty
+			lineOf[k] = lineNo
+			order = append(order, k)
 		} else if qty < prev {
-			byBarcode[barcode] = qty
+			byKey[k] = qty
 		}
 	}
 
-	if len(byBarcode) == 0 {
+	if len(byKey) == 0 {
 		return ReadResult{}, ErrEmptyOrMissing
 	}
 
 	items := make([]Item, 0, len(order))
-	for _, b := range order {
-		items = append(items, Item{Barcode: b, Qty: byBarcode[b]})
+	for _, k := range order {
+		items = append(items, Item{Barcode: k.barcode, Warehouse: k.wh, Qty: byKey[k], Line: lineOf[k]})
 	}
 	return ReadResult{Items: items, Skipped: skipped}, nil
 }

@@ -103,6 +103,7 @@ type item struct {
 // Item is a read-only snapshot of one product's queue state, safe to use
 // after Snapshot returns (no shared pointers to internal state).
 type Item struct {
+	Warehouse       string // filled in by the engine; the queue itself is per-warehouse
 	Barcode         string
 	ChrtID          int64
 	Desired         int64

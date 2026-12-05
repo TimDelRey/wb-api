@@ -12,8 +12,8 @@ import (
 // TestRace_ConcurrentTicksAndDispatch hammers the engine the way production
 // actually runs it: a ticker re-reading the CSV and re-reading actual stock
 // concurrently with a pool of workers continuously sending updates — the
-// exact combination the assignment asks to be race-free ("проследи, что бы
-// не было рейс кондишина к очереди элементов для синка"). Run with -race.
+// exact combination the assignment asks to be race-free (no race conditions on the
+// sync item queue). Run with -race.
 func TestRace_ConcurrentTicksAndDispatch(t *testing.T) {
 	const nItems = 150
 	fw := newFakeWB()
@@ -69,7 +69,10 @@ func TestRace_ConcurrentTicksAndDispatch(t *testing.T) {
 	// check the queue is in a coherent state.
 	snap := e.q.Snapshot()
 	if len(snap) == 0 {
-		t.Fatal("expected items to have been tracked")
+		l := e.logger.(*testLogger)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		t.Fatalf("expected items to have been tracked; log: %v", l.lines)
 	}
 	for _, it := range snap {
 		if it.InFlight {

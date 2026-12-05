@@ -172,3 +172,51 @@ func TestLoad_RatePacingInconsistentBounds_Errors(t *testing.T) {
 		t.Fatal("want error when RATE_MIN_INTERVAL_MS > RATE_MAX_INTERVAL_MS")
 	}
 }
+
+func TestLoad_SecondWarehouseAndNewDefaults(t *testing.T) {
+	env := minimalEnv()
+	env["WB_WAREHOUSE_ID_KHIMKI"] = "777"
+	cfg, err := Load(lookup(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.WarehouseID != 12345 || cfg.WarehouseIDKhimki != 777 {
+		t.Errorf("ids = %d, %d", cfg.WarehouseID, cfg.WarehouseIDKhimki)
+	}
+	if cfg.WarehouseNameMain != "Основной" || cfg.WarehouseNameKhimki != "Химки" {
+		t.Errorf("names = %q, %q", cfg.WarehouseNameMain, cfg.WarehouseNameKhimki)
+	}
+	if len(cfg.MarkedArticles) != 2 || cfg.MarkedArticles[0] != "TS-0320" || cfg.MarkedArticles[1] != "TS-0542" {
+		t.Errorf("MarkedArticles = %v", cfg.MarkedArticles)
+	}
+	if cfg.MarkingCodesPath != "./коды_маркировки.txt" {
+		t.Errorf("MarkingCodesPath = %q", cfg.MarkingCodesPath)
+	}
+	if cfg.OrdersFullRefresh != 600*time.Second || cfg.OrdersLookbackDays != 14 {
+		t.Errorf("orders = %v, %d", cfg.OrdersFullRefresh, cfg.OrdersLookbackDays)
+	}
+}
+
+func TestLoad_SecondWarehouseOverrides(t *testing.T) {
+	env := minimalEnv()
+	env["WAREHOUSE_NAME_KHIMKI"] = "Химки-2"
+	env["MARKED_ARTICLES"] = " A-1 , B-2 ,"
+	env["ORDERS_LOOKBACK_DAYS"] = "7"
+	cfg, err := Load(lookup(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.WarehouseNameKhimki != "Химки-2" || len(cfg.MarkedArticles) != 2 || cfg.MarkedArticles[1] != "B-2" || cfg.OrdersLookbackDays != 7 {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+func TestLoad_BadSecondWarehouseAndLookback(t *testing.T) {
+	env := minimalEnv()
+	env["WB_WAREHOUSE_ID_KHIMKI"] = "x"
+	env["ORDERS_LOOKBACK_DAYS"] = "31"
+	_, err := Load(lookup(env))
+	if err == nil || !strings.Contains(err.Error(), "WB_WAREHOUSE_ID_KHIMKI") || !strings.Contains(err.Error(), "ORDERS_LOOKBACK_DAYS") {
+		t.Fatalf("err = %v", err)
+	}
+}

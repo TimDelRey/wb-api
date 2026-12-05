@@ -1,5 +1,5 @@
 // Package envfile is a tiny, dependency-free .env reader: just enough to
-// satisfy "адреса API и токен должны задаваться настройкой" without
+// satisfy "API addresses and token must be settings" without
 // pulling in a third-party module for a handful of KEY=value lines.
 package envfile
 

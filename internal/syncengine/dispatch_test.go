@@ -36,7 +36,7 @@ func TestRunOnce_DrainsAllMismatchedItems(t *testing.T) {
 		t.Fatalf("puts = %d, want 3 (one PUT per item, per-item mode)", puts)
 	}
 
-	// The persisted state file (what -once / the "Проверка" step leaves
+	// The persisted state file (what -once / the self-check step leaves
 	// behind for the status page to read after a restart) must reflect
 	// the post-drain outcome, not just the pre-dispatch tick snapshot.
 	snap, err := state.Load(e.cfg.StateFilePath)
@@ -143,8 +143,7 @@ func TestAdaptiveConcurrency_BacksOffOn429ThenRecovers(t *testing.T) {
 	limitBefore := e.rate.Limit()
 
 	// Force every PUT to look throttled for a little while.
-	fw.putStatus = 429
-	fw.putRetryAfterSeconds = 0
+	fw.setPutStatus(429, 0)
 
 	runCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	for runCtx.Err() == nil {
@@ -158,7 +157,7 @@ func TestAdaptiveConcurrency_BacksOffOn429ThenRecovers(t *testing.T) {
 	}
 
 	// Now WB behaves; the controller should climb back up as PUTs succeed.
-	fw.putStatus = 200
+	fw.setPutStatus(200, 0)
 	// Need the item mismatched again each round so there's always work;
 	// flip desired CSV value won't matter since queue item stays at
 	// priority 1 until a successful PUT — but a successful PUT sets

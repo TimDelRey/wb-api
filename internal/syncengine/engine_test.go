@@ -89,11 +89,19 @@ func testConfig(t *testing.T, srv string, csvPath string) config.Config {
 // buildEngineAtPath wires a real Engine against a fakeWB-backed httptest
 // server, reading the CSV from an already-prepared path.
 func buildEngineAtPath(t *testing.T, fw *fakeWB, csvPath string) (*Engine, *httptest.Server) {
+	return buildEngineAtPathWith(t, fw, csvPath, nil)
+}
+
+// buildEngineAtPathWith is buildEngineAtPath with a hook to adjust the config.
+func buildEngineAtPathWith(t *testing.T, fw *fakeWB, csvPath string, mutate func(*config.Config)) (*Engine, *httptest.Server) {
 	t.Helper()
 	srv := fw.server()
 	t.Cleanup(srv.Close)
 
 	cfg := testConfig(t, srv.URL, csvPath)
+	if mutate != nil {
+		mutate(&cfg)
+	}
 
 	q := queue.New()
 	cat := catalog.New()

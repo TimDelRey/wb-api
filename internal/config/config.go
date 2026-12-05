@@ -18,7 +18,7 @@ type SyncMode string
 
 const (
 	// SyncModeSingle sends one HTTP request per product, as the assignment
-	// requires by default ("каждый товар обновлять отдельным запросом").
+	// requires by default ("update each product with its own request").
 	SyncModeSingle SyncMode = "single"
 	// SyncModeBatch is the operator-triggered fallback described in the dev
 	// plan (section 8): one PUT per batch, followed by a verification read
@@ -39,6 +39,25 @@ type Config struct {
 	// the service will call GET /api/v3/warehouses at startup and use the
 	// warehouse if there is exactly one, failing loudly otherwise.
 	WarehouseID int64
+
+	// WarehouseIDKhimki is the second FBS warehouse ("Khimki warehouse"); zero
+	// means "find it by WarehouseNameKhimki in GET /api/v3/warehouses".
+	WarehouseIDKhimki int64
+	// WarehouseNameMain/Khimki are the names used in the CSV warehouse column.
+	WarehouseNameMain   string
+	WarehouseNameKhimki string
+
+	// MarkedArticles are seller articles (vendorCode) of products that need
+	// a Chestny Znak marking code per order; MarkingCodesPath is the file with the
+	// available codes.
+	MarkedArticles   []string
+	MarkingCodesPath string
+
+	// OrdersFullRefresh is how often the full order list + statuses are
+	// re-read (new orders are read every tick); OrdersLookbackDays is the
+	// window of that list (WB allows at most 30).
+	OrdersFullRefresh  time.Duration
+	OrdersLookbackDays int
 
 	StocksCSVPath string
 
@@ -91,6 +110,12 @@ func Load(getenv Lookup) (Config, error) {
 		ContentAPIBase:         "https://content-api.essentq.ru",
 		MarketplaceAPIBase:     "https://marketplace-api.essentq.ru",
 		CommonAPIBase:          "https://common-api.essentq.ru",
+		WarehouseNameMain:      "Основной",
+		WarehouseNameKhimki:    "Химки",
+		MarkedArticles:         []string{"TS-0320", "TS-0542"},
+		MarkingCodesPath:       "./коды_маркировки.txt",
+		OrdersFullRefresh:      600 * time.Second,
+		OrdersLookbackDays:     14,
 		StocksCSVPath:          "./stocks.csv",
 		HTTPAddr:               ":8080",
 		StateFilePath:          "./data/state.json",
@@ -174,6 +199,31 @@ func Load(getenv Lookup) (Config, error) {
 		} else {
 			cfg.WarehouseID = n
 		}
+	}
+
+	if v, ok := getenv("WB_WAREHOUSE_ID_KHIMKI"); ok && strings.TrimSpace(v) != "" {
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("WB_WAREHOUSE_ID_KHIMKI: not an integer: %v", err))
+		} else {
+			cfg.WarehouseIDKhimki = n
+		}
+	}
+	cfg.WarehouseNameMain = stringOr("WAREHOUSE_NAME_MAIN", cfg.WarehouseNameMain)
+	cfg.WarehouseNameKhimki = stringOr("WAREHOUSE_NAME_KHIMKI", cfg.WarehouseNameKhimki)
+	if v, ok := getenv("MARKED_ARTICLES"); ok {
+		cfg.MarkedArticles = nil
+		for _, a := range strings.Split(v, ",") {
+			if a = strings.TrimSpace(a); a != "" {
+				cfg.MarkedArticles = append(cfg.MarkedArticles, a)
+			}
+		}
+	}
+	cfg.MarkingCodesPath = stringOr("MARKING_CODES_PATH", cfg.MarkingCodesPath)
+	cfg.OrdersFullRefresh = durationSecondsOr("ORDERS_FULL_REFRESH_SECONDS", cfg.OrdersFullRefresh)
+	cfg.OrdersLookbackDays = intOr("ORDERS_LOOKBACK_DAYS", cfg.OrdersLookbackDays)
+	if cfg.OrdersLookbackDays < 1 || cfg.OrdersLookbackDays > 30 {
+		errs = append(errs, "ORDERS_LOOKBACK_DAYS: must be between 1 and 30 (WB limits the orders window to 30 days)")
 	}
 
 	cfg.ContentAPIBase = trimSlash(stringOr("WB_CONTENT_API_BASE", cfg.ContentAPIBase))
