@@ -1,0 +1,13 @@
+# Secrets / local config
+.env
+
+# Runtime state and logs (local files, not checked in)
+/data/
+*.log
+
+# Build output
+/wbstocks
+/bin/
+
+# Editor/OS cruft
+.DS_Store
